@@ -2,7 +2,7 @@ name: Publicar atualização do SFXHit
 on:
   push:
     branches: [main]
-    paths: [release/sfxhit.json]
+    paths: [release/sfxhit.json, .github/workflows/publish-sfxhit.yml]
   workflow_dispatch:
 
 permissions:
@@ -22,18 +22,18 @@ jobs:
         run: |
           set -euo pipefail
           contents="repos/$GITHUB_REPOSITORY/contents/release"
-          gh api --method GET "$contents/sfxhit.json" -f ref="$GITHUB_SHA" -H 'Accept: application/vnd.github.raw+json' > manifest.json
+          gh api --method GET "$contents/sfxhit.json" -f ref="$GITHUB_SHA" --jq '.content' | base64 --decode > manifest.json
           version=$(jq -er '.version' manifest.json)
           digest=$(jq -er '.sha256' manifest.json)
           [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
           asset="Xingu-SFX-$version.update.gz"
-          gh api --method GET "$contents/$asset" -f ref="$GITHUB_SHA" -H 'Accept: application/vnd.github.raw+json' > "$asset"
+          gh api --method GET "$contents/$asset" -f ref="$GITHUB_SHA" --jq '.content' | base64 --decode > "$asset"
           printf '%s  %s\n' "$digest" "$asset" | sha256sum --check
           gzip --test "$asset"
-          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" --json assets,isDraft,isPrerelease > release.json 2>/dev/null; then
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$version" > release.json 2>/dev/null; then
             jq -e --arg file "$asset" --arg hash "sha256:$digest" '
-              (.isDraft | not) and (.isPrerelease | not) and any(.assets[]; .name == $file and .digest == $hash)
+              (.draft | not) and (.prerelease | not) and any(.assets[]; .name == $file and .digest == $hash)
             ' release.json
             exit
           fi
